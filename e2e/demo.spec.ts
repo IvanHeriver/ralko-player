@@ -159,6 +159,7 @@ test('offset, playable start and playable end fields are editable', async ({ pag
   await page.goto('/')
   await waitReady(page)
   const firstRow = page.locator('.track-row').first()
+  await firstRow.getByRole('button', { name: 'Edit fields' }).click()
 
   const offset = firstRow.locator('input[name="offset"]')
   await offset.fill('1.5')
@@ -241,4 +242,19 @@ test('adding a track while playing succeeds and playback continues', async ({ pa
   await page.waitForTimeout(1200)
   const after = parseTime(await timeText(page))
   expect(after).toBeGreaterThan(before)
+})
+
+test('portrait mobile view shows a dismissible landscape hint', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  const page = await context.newPage()
+  await page.goto('/')
+  const hint = page.locator('.rotate-hint')
+  await expect(hint).toBeVisible()
+  await hint.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(hint).toHaveCount(0)
+  await context.close()
 })

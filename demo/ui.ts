@@ -17,6 +17,9 @@ interface TrackView {
   peaks: Peaks | null
   color: DemoColor
   row: HTMLElement
+  header: HTMLElement
+  editButton: HTMLButtonElement
+  params: HTMLElement
   wrap: HTMLElement
   canvas: HTMLCanvasElement
   ctx: CanvasRenderingContext2D
@@ -52,6 +55,38 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node
 }
 
+function svg(paths: string, filled = false): string {
+  const attrs = filled
+    ? 'fill="currentColor"'
+    : 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" ${attrs}>${paths}</svg>`
+}
+
+const ICONS = {
+  play: svg('<path d="M8 5v14l11-7z"/>', true),
+  pause: svg('<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>', true),
+  speaker: svg(
+    '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+  ),
+  muted: svg(
+    '<path d="M11 5 6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
+  ),
+  solo: svg(
+    '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3v5z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3v5z"/>',
+  ),
+  remove: svg(
+    '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
+  ),
+  edit: svg(
+    '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+  ),
+  add: svg('<path d="M12 5v14M5 12h14"/>'),
+  close: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
+  rotate: svg(
+    '<rect x="4" y="2" width="12" height="20" rx="2"/><line x1="10" y1="18" x2="12" y2="18"/><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+  ),
+}
+
 function param(labelText: string, input: HTMLElement): HTMLElement {
   const box = el('label', 'param')
   box.append(el('span', 'param-label', labelText), input)
@@ -84,6 +119,14 @@ function rangeInput(name: string, value: string): HTMLInputElement {
   return input
 }
 
+function iconButton(className: string, label: string, icon: string): HTMLButtonElement {
+  const button = el('button', `icon-btn ${className}`)
+  button.type = 'button'
+  button.setAttribute('aria-label', label)
+  button.innerHTML = icon
+  return button
+}
+
 export function formatTime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds))
   const minutes = Math.floor(total / 60)
@@ -106,6 +149,7 @@ export class DemoApp {
   private readonly trackList: HTMLElement
   private readonly addButton: HTMLButtonElement
   private readonly fileInput: HTMLInputElement
+  private readonly rotateHint: HTMLElement
   private ready = false
   private lastKey = -1
   private colorIndex = 0
@@ -118,9 +162,11 @@ export class DemoApp {
     this.header = el('header', 'app-header')
     this.timeDisplay = el('span', 'time')
     this.timeDisplay.id = 'time-display'
-    this.playButton = el('button', 'play-btn', 'Play')
+    this.playButton = iconButton('play-btn', 'Play', ICONS.play)
+    this.playButton.disabled = true
     this.masterVolume = rangeInput('master-volume', '1')
     this.masterVolume.id = 'master-volume'
+    this.masterVolume.setAttribute('aria-label', 'Master volume')
     this.masterValue = el('span', 'value', '100%')
 
     this.fileInput = el('input')
@@ -133,13 +179,13 @@ export class DemoApp {
       this.addTrackFromFiles(this.fileInput.files)
       this.fileInput.value = ''
     })
-    this.addButton = el('button', 'add-btn', 'Add tracks…')
-    this.addButton.type = 'button'
+    this.addButton = iconButton('btn-add', 'Add tracks', ICONS.add)
     this.addButton.disabled = true
     this.addButton.addEventListener('click', () => this.fileInput.click())
     this.ruler = el('div', 'ruler')
     this.rulerPlayhead = el('div', 'ruler-playhead')
     this.trackList = el('div', 'tracks')
+    this.rotateHint = this.buildRotateHint()
 
     this.ruler.setAttribute('role', 'slider')
     this.ruler.setAttribute('aria-label', 'Timeline (click to seek)')
@@ -148,16 +194,7 @@ export class DemoApp {
 
     this.buildHeader()
 
-    this.root.append(
-      this.header,
-      el(
-        'p',
-        'hint',
-        'Click the ruler or any waveform to seek. Offset / playable start / playable end are live-editable. Add or remove tracks anytime.',
-      ),
-      this.ruler,
-      this.trackList,
-    )
+    this.root.append(this.header, this.ruler, this.trackList, this.rotateHint)
   }
 
   async load(defs: DemoDef[]): Promise<void> {
@@ -168,11 +205,7 @@ export class DemoApp {
   }
 
   private buildHeader(): void {
-    const title = el('h1', 'title', 'RalkoPlayer')
-    title.append(el('span', 'subtitle', 'multi-track demo'))
-
     this.playButton.type = 'button'
-    this.playButton.disabled = true
     this.playButton.addEventListener('click', () => this.onPlayClick())
 
     const masterBox = el('label', 'master-volume')
@@ -183,14 +216,21 @@ export class DemoApp {
     })
     masterBox.append(el('span', 'label', 'Master'), this.masterVolume, this.masterValue)
 
-    this.header.append(
-      title,
-      this.playButton,
-      this.timeDisplay,
-      masterBox,
-      this.addButton,
-      this.fileInput,
+    this.header.append(this.playButton, this.timeDisplay, masterBox, this.addButton, this.fileInput)
+  }
+
+  private buildRotateHint(): HTMLElement {
+    const hint = el('div', 'rotate-hint')
+    const iconWrap = el('span', 'rotate-hint-icon')
+    iconWrap.innerHTML = ICONS.rotate
+    const close = iconButton('rotate-hint-close', 'Dismiss', ICONS.close)
+    close.addEventListener('click', () => hint.remove())
+    hint.append(
+      iconWrap,
+      el('span', 'rotate-hint-text', 'Turn your phone sideways for a better experience'),
+      close,
     )
+    return hint
   }
 
   private async loadTrack(def: DemoDef): Promise<void> {
@@ -203,6 +243,7 @@ export class DemoApp {
     const track = await this.player.addTrack(view.def.options)
     view.track = track
     view.durationLabel.textContent = formatTime(track.duration ?? 0)
+    view.editButton.disabled = false
     view.offsetInput.disabled = false
     view.startInput.disabled = false
     view.endInput.disabled = false
@@ -223,7 +264,8 @@ export class DemoApp {
   }
 
   private async addTrackFromFile(file: File): Promise<void> {
-    const color = ADD_PALETTE[this.colorIndex++ % ADD_PALETTE.length] ??
+    const color =
+      ADD_PALETTE[this.colorIndex++ % ADD_PALETTE.length] ??
       ADD_PALETTE[0] ?? { base: '#f472b6', played: '#fbcfe8' }
     const name = file.name.replace(/\.[^.]+$/, '') || file.name
     const view = this.createTrackView({
@@ -261,8 +303,13 @@ export class DemoApp {
   private createTrackView(def: DemoDef): TrackView {
     const row = el('div', 'track-row')
 
-    const meta = el('div', 'track-meta')
-    meta.append(el('div', 'track-name', def.options.name ?? 'Track'))
+    const name = el('span', 'track-name', def.options.name ?? 'Track')
+    const durationLabel = el('span', 'track-duration', '…')
+    const editButton = iconButton('btn-edit', 'Edit fields', ICONS.edit)
+    editButton.disabled = true
+    editButton.setAttribute('aria-expanded', 'false')
+    const header = el('div', 'track-header')
+    header.append(name, durationLabel, editButton)
 
     const offsetInput = numberInput('offset', '0', '0.1')
     offsetInput.disabled = true
@@ -270,15 +317,12 @@ export class DemoApp {
     startInput.disabled = true
     const endInput = numberInput('end', '', '0.1', 'auto')
     endInput.disabled = true
-    const durationLabel = el('span', 'param-value', '…')
     const params = el('div', 'track-params')
     params.append(
       param('Offset (s)', offsetInput),
       param('Playable start (s)', startInput),
       param('Playable end (s)', endInput),
-      param('Duration', durationLabel),
     )
-    meta.append(params)
 
     const canvas = el('canvas', 'waveform')
     canvas.setAttribute('aria-label', `Waveform for ${def.options.name ?? 'track'}`)
@@ -291,26 +335,23 @@ export class DemoApp {
     const controls = el('div', 'track-controls')
     const volumeInput = rangeInput('volume', '1')
     volumeInput.disabled = true
+    volumeInput.setAttribute('aria-label', 'Track volume')
     const volumeLabel = el('span', 'value', '100%')
     const volBox = el('label', 'vol')
     volBox.append(el('span', 'vol-title', 'Vol'), volumeInput, volumeLabel)
 
-    const muteButton = el('button', 'btn-mute', 'Mute')
-    muteButton.type = 'button'
+    const muteButton = iconButton('btn-mute', 'Mute', ICONS.speaker)
     muteButton.disabled = true
     muteButton.setAttribute('aria-pressed', 'false')
-    const soloButton = el('button', 'btn-solo', 'Solo')
-    soloButton.type = 'button'
+    const soloButton = iconButton('btn-solo', 'Solo', ICONS.solo)
     soloButton.disabled = true
     soloButton.setAttribute('aria-pressed', 'false')
-    const removeButton = el('button', 'btn-remove', 'Remove')
-    removeButton.type = 'button'
+    const removeButton = iconButton('btn-remove', `Remove ${def.options.name ?? 'track'}`, ICONS.remove)
     removeButton.disabled = true
-    removeButton.setAttribute('aria-label', `Remove ${def.options.name ?? 'track'}`)
     removeButton.addEventListener('click', () => this.onRemoveTrack(view))
     controls.append(volBox, muteButton, soloButton, removeButton)
 
-    row.append(meta, wrap, controls)
+    row.append(header, params, wrap, controls)
 
     const view: TrackView = {
       def,
@@ -318,6 +359,9 @@ export class DemoApp {
       peaks: null,
       color: def.color,
       row,
+      header,
+      editButton,
+      params,
       wrap,
       canvas,
       ctx,
@@ -360,6 +404,10 @@ export class DemoApp {
       this.player.setTrackSolo(id, !current.solo)
       this.syncView(view)
       this.refreshButtons(view)
+    })
+    editButton.addEventListener('click', () => {
+      const open = row.classList.toggle('editing')
+      editButton.setAttribute('aria-expanded', String(open))
     })
     canvas.addEventListener('click', (event) => this.onWaveformClick(view, event))
 
@@ -428,6 +476,7 @@ export class DemoApp {
     if (!track) return
     view.muteButton.classList.toggle('active', track.muted)
     view.muteButton.setAttribute('aria-pressed', String(track.muted))
+    view.muteButton.innerHTML = track.muted ? ICONS.muted : ICONS.speaker
     view.soloButton.classList.toggle('active', track.solo)
     view.soloButton.setAttribute('aria-pressed', String(track.solo))
   }
@@ -450,7 +499,9 @@ export class DemoApp {
   private render(position: number): void {
     this.timeDisplay.textContent = `${formatTime(position)} / ${formatTime(this.player.duration)}`
     const state = this.player.getState()
-    this.playButton.textContent = state === 'playing' ? 'Pause' : 'Play'
+    const playing = state === 'playing'
+    this.playButton.innerHTML = playing ? ICONS.pause : ICONS.play
+    this.playButton.setAttribute('aria-label', playing ? 'Pause' : 'Play')
     this.playButton.disabled = !this.ready || this.player.getTracks().length === 0
     this.addButton.disabled = !this.ready
     const duration = this.player.duration
