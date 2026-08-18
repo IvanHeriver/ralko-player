@@ -34,9 +34,12 @@ src/
     renderer.ts           # renderWaveform, renderPlayhead (canvas 2D)
   player/
     player.ts             # RalkoPlayer facade: API, state machine, events
+  ui/                      # drop-in DOM widget (RalkoPlayerUI) on the public API
+    playerUI.ts           # RalkoPlayerUI: transports, waveform rows (compact)
+    style.css             # widget stylesheet, ?inline-imported, auto-injected
 demo/                     # vanilla TS demo app (no framework)
-demo_data/                # 4 synchronized stems of one song — DO NOT MODIFY
-e2e/                      # Playwright browser tests against the demo
+demo_data/                # 3 synchronized stems of one song — DO NOT MODIFY
+e2e/                      # Playwright browser tests against the demo pages
 ```
 
 ## Architecture
@@ -54,8 +57,10 @@ Three layers, dependencies point inward:
 │ · scheduling math        │ waveform/ — decode →          │
 │ · Emitter                │ computePeaks → canvas render  │
 ├──────────────────────────┴───────────────────────────────┤
-│ demo/ — UI built ONLY on the public API (what consumers  │
-│ can do; also the Playwright test surface)                │
+│ ui/ — RalkoPlayerUI: drop-in widget built ONLY on the    │
+│ public API; bundled CSS auto-injected (--rkp-* variables)│
+├──────────────────────────────────────────────────────────┤
+│ demo/ — built on the widget; also the Playwright surface │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -67,9 +72,13 @@ Three layers, dependencies point inward:
   (`addTrack`, `updateTrack`, `play(position, endPosition)`, `pause`, `stop`,
   `seek`, `getPosition`, `getPlaying`, `decodeAudio`, `onEnded`, `dispose`).
   Tests use fakes implementing this interface — never a real engine.
-- **`player/player.ts`** is the only class consumers use. It routes every
-  mutation to both `Composition` (the model) and the engine, and emits typed
-  events.
+- **`player/player.ts`** is the class consumers use for state changes. It
+  routes every mutation to both `Composition` (the model) and the engine, and
+  emits typed events.
+- **`ui/playerUI.ts`** wraps the public API into a drop-in widget
+  (`RalkoPlayerUI.create(mount, options)`) that owns a `RalkoPlayer`
+  (exposed as `ui.player`); no DOM outside `src/ui/`, `demo/`,
+  `src/waveform/renderer.ts` (canvas), and the engine layer.
 
 ## Key concepts — the time model
 
@@ -130,7 +139,12 @@ the time model only through these functions, always keeping them pure.
     pure `computePeaks(channels, bucketCount)` (min/max buckets, multichannel,
     handles silent chunks) → `renderWaveform` canvas column renderer (supports
     played-progress coloring, DPR scaling is the caller's job).
-11. **Deliberately out of scope (milestone 1):** export/offline rendering,
+11. **Widget = public API only.** `src/ui/playerUI.ts` builds `RalkoPlayerUI`
+    exclusively on the exported API (player + waveform functions); styles are
+    bundled via `style.css?inline` and injected once (`#rkp-styles`), all
+    classes are `rkp-`-prefixed and theming happens via `--rkp-*` CSS
+    variables on the mount element — no ids (multiple instances per page).
+12. **Deliberately out of scope (milestone 1):** export/offline rendering,
     audio mixing/effects, editing (move/trim on timeline). Don't add these
     without explicit direction.
 
@@ -138,10 +152,11 @@ the time model only through these functions, always keeping them pure.
 
 - **Unit (Vitest, Node only** — `vitest.config.ts`, `src/**/*.test.ts`): core
   functions and the facade against `FakeEngine`. `npm test`.
-- **E2E (Playwright, Chromium)** — `e2e/demo.spec.ts`: boots the demo dev
-  server, asserts waveforms paint, play/pause/seek, mute/solo, live-editing
-  of offset/bounds, adding/removing files. Requires
-  `npx playwright install chromium` once.
+- **E2E (Playwright, Chromium)** — `e2e/demo.spec.ts` (default widget page)
+  and `e2e/widget.spec.ts` (`/options.html`, widget options): boots the demo
+  dev server, asserts waveforms paint, play/pause/seek, mute/solo, live-editing
+  of offset/bounds, adding/removing files. Selectors target `rkp-*` classes.
+  Requires `npx playwright install chromium` once.
 - **Typechecking** is strict: `noUncheckedIndexedAccess`, `noImplicitReturns`,
   `verbatimModuleSyntax`, `isolatedModules`, `noUnusedLocals/Parameters`.
   `npm run typecheck`.
@@ -156,27 +171,27 @@ the time model only through these functions, always keeping them pure.
   endings, paths.
 - **JSDoc on public API** (interfaces, methods, exported functions) is
   expected — the codebase does this consistently.
-- **No Tone.js outside `src/engine/toneEngine.ts`; no DOM outside `demo/`,
-  `src/waveform/renderer.ts` (canvas), and the engine layer.**
-- **`demo_data/` is a fixed dataset**: four synchronized stems (Tutti / Lead /
-  Haute / Basse) of the same 86 s song. E2E tests depend on their durations
+- **No Tone.js outside `src/engine/toneEngine.ts`; no DOM outside `src/ui/`,
+  `demo/`, `src/waveform/renderer.ts` (canvas), and the engine layer.**
+- **`demo_data/` is a fixed dataset**: three synchronized stems (Lead / Haute /
+  Basse) of the same 86 s song. E2E tests depend on their durations
   and synchrony — never modify, re-encode, or reorder them.
 - **Errors:** invalid track params throw `RangeError` (validated in the
   `Track` constructor); duplicate ids and unknown ids throw `Error`.
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Demo dev server (port 5173) |
-| `npm run build` | `build:lib` (dist/) + `build:demo` (dist/demo/) |
-| `npm run build:lib` | Vite lib build: ESM+CJS bundles + `.d.ts` via `vite-plugin-dts`; `tone` external |
-| `npm test` | Vitest unit tests (Node) |
-| `npm run test:watch` | Vitest watch mode |
-| `npm run test:e2e` | Playwright (Chromium; server auto-started) |
-| `npm run typecheck` | `tsc --noEmit` over src/demo/e2e/configs |
-| `npm run lint` | ESLint (type-aware) |
-| `npm run format` / `format:check` | Prettier write / verify |
+| Command                           | What it does                                                                     |
+| --------------------------------- | -------------------------------------------------------------------------------- |
+| `npm run dev`                     | Demo dev server (port 5173)                                                      |
+| `npm run build`                   | `build:lib` (dist/) + `build:demo` (dist/demo/)                                  |
+| `npm run build:lib`               | Vite lib build: ESM+CJS bundles + `.d.ts` via `vite-plugin-dts`; `tone` external |
+| `npm test`                        | Vitest unit tests (Node)                                                         |
+| `npm run test:watch`              | Vitest watch mode                                                                |
+| `npm run test:e2e`                | Playwright (Chromium; server auto-started)                                       |
+| `npm run typecheck`               | `tsc --noEmit` over src/demo/e2e/configs                                         |
+| `npm run lint`                    | ESLint (type-aware)                                                              |
+| `npm run format` / `format:check` | Prettier write / verify                                                          |
 
 ## Good first entry points
 
@@ -184,4 +199,4 @@ the time model only through these functions, always keeping them pure.
 - `src/engine/toneEngine.ts` — how the pure plans are turned into sound
   (`scheduleAll`, `scheduleEnd`, `transportOffset`).
 - `src/player/player.ts` — the facade and state machine.
-- `demo/ui.ts` — canonical example of building a UI on the public API.
+- `src/ui/playerUI.ts` — the drop-in widget: DOM, options, waveform pipeline.

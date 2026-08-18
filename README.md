@@ -38,9 +38,9 @@ await player.addTrack({ name: 'Drums', url: '/audio/drums.mp3' })
 await player.addTrack({
   name: 'Vocal',
   url: '/audio/vocal.mp3',
-  offset: -0.5,       // starts half a second before the timeline begins
-  playableStart: 2,   // skip the first two seconds of the file
-  playableEnd: 90,    // stop at 90 seconds
+  offset: -0.5, // starts half a second before the timeline begins
+  playableStart: 2, // skip the first two seconds of the file
+  playableEnd: 90, // stop at 90 seconds
   volume: 0.7,
 })
 
@@ -49,6 +49,33 @@ await player.play()
 player.setTrackSolo('track-1', true) // id of the first added track
 player.seek(30)
 ```
+
+## Drop-in UI (RalkoPlayerUI)
+
+Want the demo look with one call? `RalkoPlayerUI` renders a compact player
+(transport bar, one slim waveform row per track with mute / solo / volume and
+add/remove files) and manages its own `RalkoPlayer`. Styles are bundled and
+auto-injected; restyle via the `--rkp-*` CSS variables on the mount element.
+
+```ts
+import { RalkoPlayerUI } from 'ralko-player'
+
+const ui = await RalkoPlayerUI.create(document.querySelector('#player')!, {
+  tracks: [
+    { name: 'Lead', url: '/audio/lead.mp3', color: '#22d3ee' },
+    { name: 'Basse (bass)', url: '/audio/basse.mp3' }, // palette-assigned color
+  ],
+  addTracks: true,
+  masterVolume: 0.8,
+})
+
+ui.player.setTrackMuted('track-1', true) // advanced use: underlying RalkoPlayer
+ui.dispose()
+```
+
+Every option is optional: `tracks`, `addTracks`, `masterVolumeControl`,
+`trackControls`, `waveformHeight`, `palette`, `rotateHint`, `engine`,
+`masterVolume`.
 
 ## Time model
 
@@ -64,14 +91,13 @@ A track is audible while `compositionTime` is inside
 
 ## API overview
 
-| Area | Methods |
-| --- | --- |
-| Tracks | `addTrack(options)`, `removeTrack(id)`, `getTrack(id)`, `getTracks()` |
-| Transport | `play()`, `pause()`, `togglePlay()`, `stop()`, `seek(t)`, `getPosition()`, `getState()`, `duration` |
-| Per-track | `setTrackVolume(id, v)`, `setTrackMuted(id, b)`, `setTrackSolo(id, b)`, `setTrackOffset(id, s)`, `setTrackPlayableStart(id, s)`, `setTrackPlayableEnd(id, s \| null)` |
-| Master | `setMasterVolume(v)` |
-| Waveform | `getWaveformData(id)` → raw channels, then `computePeaks(...)` + `renderWaveform(ctx, ...)` |
-| Events | `on(event, listener)` / `off(...)` — `state`, `position`, `track`, `error` |
+- **Tracks** — `addTrack(options)`, `removeTrack(id)`, `getTrack(id)`, `getTracks()`
+- **Transport** — `play()`, `pause()`, `togglePlay()`, `stop()`, `seek(t)`, `getPosition()`, `getState()`, `duration`
+- **Per-track** — `setTrackVolume(id, v)`, `setTrackMuted(id, b)`, `setTrackSolo(id, b)`, `setTrackOffset(id, s)`, `setTrackPlayableStart(id, s)`, `setTrackPlayableEnd(id, s | null)`
+- **Master** — `setMasterVolume(v)`
+- **Waveform** — `getWaveformData(id)` → raw channels, then `computePeaks(...)` + `renderWaveform(ctx, ...)`
+- **Events** — `on(event, listener)` / `off(...)` — `state`, `position`, `track`, `error`
+- **UI** — `RalkoPlayerUI.create(mount, options)`
 
 ### Events
 
@@ -104,5 +130,5 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-The demo loads four synchronized stems, draws their waveforms, and lets you
-live-edit offset / playable start / playable end on each track.
+The demo loads three synchronized stems, draws their waveforms, and lets you
+mute / solo, adjust volumes, and click a waveform to seek.

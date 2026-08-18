@@ -7,5 +7,11 @@ export default defineConfig({
   build: {
     outDir: 'dist/demo',
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        index: 'index.html',
+        options: 'demo/options.html',
+      },
+    },
   },
 })
