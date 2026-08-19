@@ -159,10 +159,12 @@
 }
 
 @keyframes rkp-pulse {
+
   0%,
   100% {
     opacity: 1;
   }
+
   50% {
     opacity: 0.6;
   }
@@ -182,12 +184,14 @@
 
 .rkp-track-row {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
   background: var(--rkp-panel);
   border: 1px solid var(--rkp-line);
   border-radius: 10px;
   padding: 8px 10px;
+  min-width: 0;
 }
 
 .rkp-track-row.active {
@@ -197,24 +201,24 @@
 .rkp-track-header {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  min-width: 0;
+  width: max-content;
+  width: 100px;
+  flex-shrink: 0;
 }
 
 .rkp-track-name {
-  flex: 1;
-  min-width: 0;
   font-weight: 600;
   font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+  width: 100%;
 }
 
 .rkp-waveform-wrap {
   position: relative;
-  width: 100%;
+  flex: 1;
   height: var(--rkp-waveform-height, 48px);
   background: rgba(255, 255, 255, 0.04);
   border-radius: 8px;
@@ -224,7 +228,7 @@
 
 .rkp-waveform-wrap canvas {
   width: 100%;
-  height: 100%;
+  height: 48px;
   display: block;
   cursor: crosshair;
 }
@@ -242,15 +246,16 @@
 .rkp-track-controls {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  margin-left: auto;
+  flex-wrap: nowrap;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .rkp-vol {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-grow: 1;
 }
 
 .rkp-vol-title {
@@ -261,12 +266,36 @@
 }
 
 .rkp-vol input {
-  width: 90px;
+  width: 100%;
 }
 
-/* ---- mobile ---- */
+/* ---- small / narrow: stack vertically ---- */
 
-@media (max-width: 640px) {
+@media (max-width: 600px) {
+  .rkp-track-row {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px;
+  }
+
+  .rkp-track-header {
+    width: 100%;
+    max-width: none;
+  }
+
+  .rkp-track-controls {
+    flex-wrap: wrap;
+  }
+
+  .rkp-waveform-wrap {
+    width: 100%;
+    height: 48px;
+  }
+}
+
+/* ---- small viewport adjustments ---- */
+
+@media (max-width: 480px) {
   .rkp {
     padding: 8px 10px 28px;
     gap: 8px;
@@ -276,10 +305,10 @@
     font-size: 12px;
   }
 
-  .rkp-master-volume input,
+  /* .rkp-master-volume input,
   .rkp-vol input {
-    width: 70px;
-  }
+    width: 500px;
+  } */
 
   .rkp-icon-btn {
     width: 40px;
@@ -289,18 +318,5 @@
   .rkp-icon-btn svg {
     width: 20px;
     height: 20px;
-  }
-
-  .rkp-track-row {
-    padding: 8px;
-  }
-
-  .rkp-track-controls {
-    flex-basis: 100%;
-    margin-top: -4px;
-  }
-
-  .rkp-waveform-wrap {
-    height: 40px;
   }
 }

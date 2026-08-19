@@ -384,6 +384,7 @@ export class RalkoPlayerUI {
     const row = el('div', 'rkp-track-row')
 
     const name = el('span', 'rkp-track-name', entry.name ?? 'Track')
+    name.title = entry.name ?? 'Track';
     const header = el('div', 'rkp-track-header')
     header.append(name)
 
@@ -400,8 +401,9 @@ export class RalkoPlayerUI {
     let muteButton: HTMLButtonElement | null = null
     let soloButton: HTMLButtonElement | null = null
     let removeButton: HTMLButtonElement | null = null
+    let controls: HTMLElement | null = null
     if (showControls) {
-      const controls = el('div', 'rkp-track-controls')
+      controls = el('div', 'rkp-track-controls')
       volumeInput = rangeInput('volume', '1')
       volumeInput.disabled = true
       volumeInput.setAttribute('aria-label', 'Track volume')
@@ -423,10 +425,10 @@ export class RalkoPlayerUI {
       }
       controls.append(volBox, muteButton, soloButton)
       if (removeButton) controls.append(removeButton)
-      header.append(controls)
     }
 
     row.append(header)
+    if (showControls && controls) row.append(controls)
     row.append(wrap)
 
     const view: TrackView = {
@@ -699,8 +701,8 @@ export class RalkoPlayerUI {
     const to =
       trackDuration > 0
         ? clamp01(
-            Math.min(track.playableEnd ?? trackDuration, duration - track.offset) / trackDuration,
-          )
+          Math.min(track.playableEnd ?? trackDuration, duration - track.offset) / trackDuration,
+        )
         : 1
     ctx.save()
     ctx.translate(emptyLeft, 0)

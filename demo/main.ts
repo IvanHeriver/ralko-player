@@ -10,7 +10,7 @@ if (!root) throw new Error('#app element not found')
 await RalkoPlayerUI.create(root, {
   tracks: [
     { name: 'Soprano', url: hauteUrl, color: '#a3e635', playedColor: '#d9f99d' },
-    { name: 'Lead', url: leadUrl, color: '#22d3ee', playedColor: '#a5f3fc' },
+    { name: 'Lead (Alto or Tenor)', url: leadUrl, color: '#22d3ee', playedColor: '#a5f3fc' },
     { name: 'Bass', url: bassUrl, color: '#c084fc', playedColor: '#e9d5ff' },
   ],
 })
