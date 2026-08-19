@@ -155,8 +155,10 @@ function lighten(hex: string, amount = 0.55): string {
 /**
  * Drop-in, framework-independent player UI with the default RalkoPlayer look:
  * transport bar, and one compact waveform row per track (mute/solo, volume,
- * add/remove files). Click / drag a waveform to seek. No ruler, no per-track
- * duration labels, no offset editing — the rows stay slim.
+ * add/remove files). All rows share one horizontal timeline scale (the row
+ * width is the composition end), so shorter tracks leave empty space after
+ * them; click anywhere on a row to seek across the timeline. No ruler, no
+ * per-track duration labels, no offset editing — the rows stay slim.
  *
  * Styles are bundled and auto-injected once; restyle via the `--rkp-*` CSS
  * custom properties on the mount element. Tone.js is never exposed — the
@@ -494,6 +496,11 @@ export class RalkoPlayerUI {
     if (!track) return
     const rect = view.canvas.getBoundingClientRect()
     const fraction = clamp01((event.clientX - rect.left) / rect.width)
+    const duration = this.player.duration
+    if (Number.isFinite(duration) && duration > 0) {
+      this.player.seek(fraction * duration)
+      return
+    }
     const span = Math.max(0, track.audibleEnd - track.audibleStart)
     this.player.seek(track.audibleStart + fraction * span)
   }
@@ -535,9 +542,10 @@ export class RalkoPlayerUI {
     this.playButton.setAttribute('aria-label', playing ? 'Pause' : 'Play')
     this.playButton.disabled = !this.ready || this.player.getTracks().length === 0
     if (this.addButton) this.addButton.disabled = !this.ready
+    const duration = this.player.duration
     for (const view of this.views) {
       this.syncView(view)
-      this.drawTrack(view, position)
+      this.drawTrack(view, position, duration)
       this.refreshButtons(view)
     }
   }
@@ -549,32 +557,80 @@ export class RalkoPlayerUI {
     if (fresh) view.track = fresh
   }
 
-  private drawTrack(view: TrackView, position: number): void {
+  private drawTrack(view: TrackView, position: number, duration: number): void {
     const { track, peaks } = view
     if (!track || !peaks) return
     const width = view.canvas.width
     const height = view.canvas.height
     if (width <= 0 || height <= 0) return
+    const ctx = view.ctx
+    ctx.clearRect(0, 0, width, height)
 
     const start = track.audibleStart
     const end = track.audibleEnd
     const span = end - start
     const usableSpan = Number.isFinite(span) && span > 0
-    const progress = usableSpan ? (position - start) / span : 0
-    renderWaveform(view.ctx, peaks, width, height, {
+    const aligned = Number.isFinite(duration) && duration > 0
+
+    if (!aligned || !usableSpan) {
+      const progress = usableSpan ? (position - start) / span : 0
+      renderWaveform(ctx, peaks, width, height, {
+        color: view.color.base,
+        playedColor: view.color.played,
+        progress,
+      })
+      const inside = usableSpan ? position >= start && position <= end : position >= start
+      if (usableSpan && inside) {
+        renderPlayhead(ctx, ((position - start) / span) * width, height, {
+          color: '#ffffff',
+          width: Math.max(1, Math.round(width / 300)),
+        })
+      }
+      view.row.classList.toggle('active', inside && this.player.getState() === 'playing')
+      return
+    }
+
+    const left = Math.max(0, start) / duration
+    const right = Math.min(duration, end) / duration
+    if (right <= left) return
+
+    const emptyLeft = left * width
+    const emptyRight = width - right * width
+    if (emptyLeft > 0 || emptyRight > 0) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)'
+      if (emptyLeft > 0) ctx.fillRect(0, 0, emptyLeft, height)
+      if (emptyRight > 0) ctx.fillRect(right * width, 0, emptyRight, height)
+    }
+
+    const visibleStart = left * duration
+    const visibleEnd = right * duration
+    const trackDuration = track.duration ?? 0
+    const from =
+      trackDuration > 0 ? clamp01(Math.max(track.playableStart, -track.offset) / trackDuration) : 0
+    const to =
+      trackDuration > 0
+        ? clamp01(
+            Math.min(track.playableEnd ?? trackDuration, duration - track.offset) / trackDuration,
+          )
+        : 1
+    ctx.save()
+    ctx.translate(emptyLeft, 0)
+    renderWaveform(ctx, peaks, right * width - emptyLeft, height, {
       color: view.color.base,
       playedColor: view.color.played,
-      progress,
+      progress: (position - visibleStart) / (visibleEnd - visibleStart),
+      region: { from, to },
     })
-    const inside = usableSpan ? position >= start && position <= end : position >= start
-    if (usableSpan && inside) {
-      renderPlayhead(view.ctx, ((position - start) / span) * width, height, {
+    ctx.restore()
+
+    const inside = position >= visibleStart && position <= visibleEnd
+    if (inside) {
+      renderPlayhead(ctx, (position / duration) * width, height, {
         color: '#ffffff',
         width: Math.max(1, Math.round(width / 300)),
       })
     }
-    const audibleNow = inside && this.player.getState() === 'playing'
-    view.row.classList.toggle('active', audibleNow)
+    view.row.classList.toggle('active', inside && this.player.getState() === 'playing')
   }
 
   private startLoop(): void {

@@ -54,8 +54,11 @@ player.seek(30)
 
 Want the demo look with one call? `RalkoPlayerUI` renders a compact player
 (transport bar, one slim waveform row per track with mute / solo / volume and
-add/remove files) and manages its own `RalkoPlayer`. Styles are bundled and
-auto-injected; restyle via the `--rkp-*` CSS variables on the mount element.
+add/remove files) and manages its own `RalkoPlayer`. All rows share one
+horizontal timeline scale (the row width is the composition end), so shorter
+tracks leave empty space after them; click anywhere on a row to seek. Styles
+are bundled and auto-injected; restyle via the `--rkp-*` CSS variables on the
+mount element.
 
 ```ts
 import { RalkoPlayerUI } from 'ralko-player'

@@ -9,7 +9,7 @@ if (!root) throw new Error('#app element not found')
 await RalkoPlayerUI.create(root, {
   tracks: [
     { name: 'Lead', url: leadUrl },
-    { name: 'Basse (bass)', url: bassUrl },
+    { name: 'Bass', url: bassUrl },
   ],
   addTracks: false,
   masterVolumeControl: false,

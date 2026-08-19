@@ -5,6 +5,54 @@ import { expect, test } from '@playwright/test'
 const demoData = (name: string): string =>
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'demo_data', name)
 
+/** Builds a mono 16-bit PCM WAV buffer of the given length (default 10 s). */
+function makeShortWav(durationSeconds = 10, sampleRate = 8000): Buffer {
+  const sampleCount = Math.floor(durationSeconds * sampleRate)
+  const dataSize = sampleCount * 2
+  const buffer = Buffer.alloc(44 + dataSize)
+  buffer.write('RIFF', 0)
+  buffer.writeUInt32LE(36 + dataSize, 4)
+  buffer.write('WAVE', 8)
+  buffer.write('fmt ', 12)
+  buffer.writeUInt32LE(16, 16)
+  buffer.writeUInt16LE(1, 20)
+  buffer.writeUInt16LE(1, 22)
+  buffer.writeUInt32LE(sampleRate, 24)
+  buffer.writeUInt32LE(sampleRate * 2, 28)
+  buffer.writeUInt16LE(2, 32)
+  buffer.writeUInt16LE(16, 34)
+  buffer.write('data', 36)
+  buffer.writeUInt32LE(dataSize, 40)
+  for (let i = 0; i < sampleCount; i++) {
+    const sample = Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 8000)
+    buffer.writeInt16LE(sample, 44 + i * 2)
+  }
+  return buffer
+}
+
+async function paintedWidthFraction(page: import('@playwright/test').Page): Promise<number> {
+  return page
+    .locator('.rkp-track-row')
+    .last()
+    .locator('canvas')
+    .evaluate((element) => {
+      const node = element as HTMLCanvasElement
+      const ctx = node.getContext('2d')
+      if (!ctx) return 0
+      const { width } = node
+      const data = ctx.getImageData(0, 0, width, node.height).data
+      let first = -1
+      let last = -1
+    for (let x = 0; x < width; x++) {
+      if (data[x * 4 + 3] > 128) {
+          if (first === -1) first = x
+          last = x
+        }
+      }
+      return first === -1 ? 0 : (last - first + 1) / width
+    })
+}
+
 function parseTime(text: string): number {
   const current = text.split(' / ')[0] ?? '0:00'
   const [minutes, seconds] = current.split(':').map(Number)
@@ -178,6 +226,37 @@ test('tracks can be added from files and removed', async ({ page }) => {
   await expect
     .poll(async () => parseTime(await timeText(page)), { timeout: 10_000 })
     .toBeGreaterThan(1)
+})
+
+test('a shorter track is scaled to the timeline scale, leaving empty space', async ({ page }) => {
+  await page.goto('/')
+  await waitReady(page)
+
+  await page
+    .locator('.rkp-add-track-input')
+    .setInputFiles([{ name: 'short.wav', mimeType: 'audio/wav', buffer: makeShortWav(10) }])
+  const rows = page.locator('.rkp-track-row')
+  await expect(rows).toHaveCount(4)
+  const short = rows.filter({ hasText: 'short' })
+  await expect(short.locator('canvas')).toHaveClass(/ready/, { timeout: 15_000 })
+
+  const fraction = await paintedWidthFraction(page)
+  expect(fraction).toBeGreaterThan(0.08)
+  expect(fraction).toBeLessThan(0.16)
+
+  const canvas = short.locator('canvas')
+  const box = (await canvas.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 }
+  await page.mouse.click(box.x + box.width * 0.05, box.y + box.height / 2)
+  await expect
+    .poll(async () => parseTime(await timeText(page)), { timeout: 5_000 })
+    .toBeGreaterThan(3)
+  expect(parseTime(await timeText(page))).toBeLessThan(5)
+
+  await page.mouse.click(box.x + box.width * 0.9, box.y + box.height / 2)
+  await expect
+    .poll(async () => parseTime(await timeText(page)), { timeout: 5_000 })
+    .toBeGreaterThan(70)
+  expect(parseTime(await timeText(page))).toBeLessThan(85)
 })
 
 test('adding a track while playing succeeds and playback continues', async ({ page }) => {

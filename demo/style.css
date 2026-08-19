@@ -13,3 +13,22 @@ body {
 * {
   box-sizing: border-box;
 }
+
+.demo-nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  background: #141820;
+  border-bottom: 1px solid #2a2f3a;
+  font-size: 0.85rem;
+}
+
+.demo-nav a {
+  color: #22d3ee;
+  text-decoration: none;
+}
+
+.demo-nav a:hover {
+  text-decoration: underline;
+}
