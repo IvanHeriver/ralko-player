@@ -34,5 +34,12 @@ export interface AudioEngine {
   decodeAudio(url: string): Promise<DecodedAudio>
   /** Registers a callback fired when the transport reaches the end position. */
   onEnded(callback: () => void): () => void
+  /**
+   * Sets a loop region. When set, the engine loops playback between `start`
+   * and `end` (composition time) instead of stopping at `endPosition`.
+   * Pass `null` to clear the loop.
+   */
+  setLoopRegion(start: number, end: number): void
+  clearLoopRegion(): void
   dispose(): void
 }

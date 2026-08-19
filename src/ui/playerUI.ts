@@ -103,6 +103,9 @@ const ICONS = {
   ),
   add: svg('<path d="M12 5v14M5 12h14"/>'),
   close: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
+  loop: svg(
+    '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+  ),
 }
 
 function rangeInput(name: string, value: string): HTMLInputElement {
@@ -168,6 +171,7 @@ export class RalkoPlayerUI {
   private readonly header: HTMLElement
   private readonly timeDisplay: HTMLElement
   private readonly playButton: HTMLButtonElement
+  private readonly loopButton: HTMLButtonElement
   private readonly trackList: HTMLElement
   private readonly addButton: HTMLButtonElement | null
   private readonly fileInput: HTMLInputElement | null
@@ -176,6 +180,8 @@ export class RalkoPlayerUI {
   private lastKey = -1
   private colorIndex = 0
   private rafId = 0
+  private loopSelecting = false
+  private loopDragStartTime = 0
 
   /**
    * Creates a widget mounted into `mount`, loading the configured tracks.
@@ -206,10 +212,13 @@ export class RalkoPlayerUI {
     this.playButton = iconButton('rkp-play-btn', 'Play/Pause', ICONS.play)
     this.playButton.disabled = true
     this.playButton.addEventListener('click', () => this.onPlayClick())
+    this.loopButton = iconButton('rkp-btn-loop', 'Loop Region', ICONS.loop)
+    this.loopButton.disabled = true
+    this.loopButton.addEventListener('click', () => this.onLoopClick())
     this.trackList = el('div', 'rkp-tracks')
 
     this.header = el('div', 'rkp-header')
-    this.header.append(this.playButton, this.timeDisplay)
+    this.header.append(this.playButton, this.loopButton, this.timeDisplay)
     if (options.masterVolumeControl !== false) this.header.append(this.buildMasterVolume())
     if (options.addTracks !== false && !options.readonly) {
       const built = this.buildAddFiles()
@@ -302,6 +311,7 @@ export class RalkoPlayerUI {
   private async load(entries: PlayerUITrackOptions[]): Promise<void> {
     await Promise.all(entries.map((entry, index) => this.loadTrack(entry, index)))
     this.ready = true
+    this.player.on('loopRegion', () => this.render(this.player.getPosition()))
     this.render(this.player.getPosition())
     this.startLoop()
   }
@@ -472,7 +482,8 @@ export class RalkoPlayerUI {
         this.refreshButtons(view)
       })
     }
-    canvas.addEventListener('click', (event) => this.onWaveformClick(view, event))
+    canvas.addEventListener('mousedown', (event) => this.onWaveformMouseDown(view, event))
+    canvas.style.cursor = 'crosshair'
 
     this.trackList.append(row)
     return view
@@ -484,18 +495,100 @@ export class RalkoPlayerUI {
     else void this.player.play()
   }
 
-  private onWaveformClick(view: TrackView, event: MouseEvent): void {
-    const track = view.track
-    if (!track) return
+  private onLoopClick(): void {
+    if (!this.ready) return
+    if (this.loopSelecting) {
+      this.loopSelecting = false
+      this.loopButton.classList.remove('selecting')
+      return
+    }
+    const region = this.player.getLoopRegion()
+    if (region) {
+      this.player.clearLoopRegion()
+    } else {
+      this.loopSelecting = true
+      this.loopButton.classList.add('selecting')
+    }
+  }
+
+  private onWaveformMouseDown(view: TrackView, event: MouseEvent): void {
+    if (!view.track || event.button !== 0) return
+    const rect = view.canvas.getBoundingClientRect()
+    const x = event.clientX - rect.left
+    const fraction = clamp01(x / rect.width)
+    const duration = this.player.duration
+    if (!Number.isFinite(duration) || duration <= 0) return
+    const time = fraction * duration
+
+    const region = this.player.getLoopRegion()
+    const handleThreshold = Math.max(4, rect.width * 0.01) / rect.width * duration
+
+    if (region) {
+      if (Math.abs(time - region.start) < handleThreshold) {
+        this.startLoopDrag(event, view, 'start')
+        return
+      }
+      if (Math.abs(time - region.end) < handleThreshold) {
+        this.startLoopDrag(event, view, 'end')
+        return
+      }
+    }
+
+    if (this.loopSelecting) {
+      this.startLoopDrag(event, view, 'new')
+      return
+    }
+
+    this.player.seek(time)
+  }
+
+  private startLoopDrag(
+    event: MouseEvent,
+    view: TrackView,
+    type: 'new' | 'start' | 'end',
+  ): void {
     const rect = view.canvas.getBoundingClientRect()
     const fraction = clamp01((event.clientX - rect.left) / rect.width)
     const duration = this.player.duration
-    if (Number.isFinite(duration) && duration > 0) {
-      this.player.seek(fraction * duration)
-      return
+    const time = fraction * duration
+
+    this.loopDragStartTime = time
+
+    const onMouseMove = (e: MouseEvent): void => {
+      const r = view.canvas.getBoundingClientRect()
+      const f = clamp01((e.clientX - r.left) / r.width)
+      const t = f * duration
+
+      if (type === 'new') {
+        const s = Math.min(this.loopDragStartTime, t)
+        const en = Math.max(this.loopDragStartTime, t)
+        if (en - s >= 0.1) this.player.setLoopRegion(s, en)
+      } else {
+        const region = this.player.getLoopRegion()
+        if (!region) return
+        if (type === 'start') {
+          this.player.setLoopRegion(Math.min(t, region.end - 0.1), region.end)
+        } else {
+          this.player.setLoopRegion(region.start, Math.max(t, region.start + 0.1))
+        }
+      }
     }
-    const span = Math.max(0, track.audibleEnd - track.audibleStart)
-    this.player.seek(track.audibleStart + fraction * span)
+
+    const onMouseUp = (): void => {
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', onMouseUp)
+      const region = this.player.getLoopRegion()
+      if (region && region.end - region.start < 0.1) {
+        this.player.clearLoopRegion()
+      }
+      if (this.loopSelecting && this.player.getLoopRegion()) {
+        this.loopSelecting = false
+        this.loopButton.classList.remove('selecting')
+      }
+    }
+
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseup', onMouseUp)
   }
 
   private refreshButtons(view: TrackView): void {
@@ -534,10 +627,14 @@ export class RalkoPlayerUI {
     this.playButton.setAttribute('aria-label', playing ? 'Pause' : 'Play')
     this.playButton.disabled = !this.ready || this.player.getTracks().length === 0
     if (this.addButton) this.addButton.disabled = !this.ready
+    const hasLoop = this.player.getLoopRegion() !== null
+    this.loopButton.disabled = !this.ready || this.player.getTracks().length === 0
+    this.loopButton.classList.toggle('active', hasLoop)
     const duration = this.player.duration
     for (const view of this.views) {
       this.syncView(view)
       this.drawTrack(view, position, duration)
+      this.drawLoopOverlay(view, duration)
       this.refreshButtons(view)
     }
   }
@@ -623,6 +720,36 @@ export class RalkoPlayerUI {
       })
     }
     view.row.classList.toggle('active', inside && this.player.getState() === 'playing')
+  }
+
+  private drawLoopOverlay(view: TrackView, duration: number): void {
+    const region = this.player.getLoopRegion()
+    if (!region || !Number.isFinite(duration) || duration <= 0) return
+    const width = view.canvas.width
+    const height = view.canvas.height
+    if (width <= 0 || height <= 0) return
+    const ctx = view.ctx
+
+    const x1 = (region.start / duration) * width
+    const x2 = (region.end / duration) * width
+
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.12)'
+    ctx.fillRect(x1, 0, x2 - x1, height)
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)'
+    ctx.lineWidth = Math.max(1, Math.round(width / 400))
+    ctx.beginPath()
+    ctx.moveTo(x1, 0)
+    ctx.lineTo(x1, height)
+    ctx.moveTo(x2, 0)
+    ctx.lineTo(x2, height)
+    ctx.stroke()
+
+    const handleWidth = Math.max(2, Math.round(width / 200))
+    const handleInflate = Math.max(3, Math.round(width / 100))
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.7)'
+    ctx.fillRect(x1 - handleInflate, 0, handleWidth + handleInflate * 2, height)
+    ctx.fillRect(x2 - handleInflate, 0, handleWidth + handleInflate * 2, height)
   }
 
   private startLoop(): void {

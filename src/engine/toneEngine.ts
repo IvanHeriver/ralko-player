@@ -43,8 +43,11 @@ export class ToneAudioEngine implements AudioEngine {
   /** compositionPosition = transport.seconds + transportOffset */
   private transportOffset = 0
   private endPosition = 0
+  private fullEndPosition = 0
   private endStopId: number | null = null
   private endedCallback: (() => void) | null = null
+  private loopStart = 0
+  private loopEnd = 0
 
   constructor(masterVolume = 1) {
     this.master = new Gain(masterVolume)
@@ -106,6 +109,7 @@ export class ToneAudioEngine implements AudioEngine {
     if (this.playing) return
     this.position = position
     this.endPosition = endPosition
+    this.fullEndPosition = endPosition
     this.playing = true
     const now = getTransport().seconds
     this.transportOffset = position - now
@@ -160,6 +164,25 @@ export class ToneAudioEngine implements AudioEngine {
     }
   }
 
+  setLoopRegion(start: number, end: number): void {
+    this.loopStart = start
+    this.loopEnd = end
+    if (this.playing) {
+      this.endPosition = end
+      this.scheduleEnd()
+    }
+  }
+
+  clearLoopRegion(): void {
+    const wasLooping = this.loopEnd > this.loopStart
+    this.loopStart = 0
+    this.loopEnd = 0
+    if (this.playing && wasLooping) {
+      this.endPosition = this.fullEndPosition
+      this.scheduleEnd()
+    }
+  }
+
   dispose(): void {
     this.pause()
     for (const entry of this.tracks.values()) {
@@ -198,6 +221,15 @@ export class ToneAudioEngine implements AudioEngine {
     if (!this.playing) return
     const position = this.getPosition()
     if (position < this.endPosition - 0.1) return
+
+    if (this.loopEnd > this.loopStart) {
+      this.transportOffset = this.loopStart - getTransport().seconds
+      this.scheduleAll(this.loopStart)
+      this.scheduleEnd()
+      getTransport().start()
+      return
+    }
+
     this.position = this.endPosition
     this.playing = false
     getTransport().pause()

@@ -14,6 +14,7 @@ class FakeEngine implements AudioEngine {
   seekCalls: number[] = []
   updated: Track[] = []
   endedCallback: (() => void) | null = null
+  loopRegionCalls: Array<{ start: number; end: number } | null> = []
 
   addTrack(track: Track): Promise<number> {
     this.trackIds.add(track.id)
@@ -74,6 +75,14 @@ class FakeEngine implements AudioEngine {
     return () => {
       if (this.endedCallback === callback) this.endedCallback = null
     }
+  }
+
+  setLoopRegion(start: number, end: number): void {
+    this.loopRegionCalls.push({ start, end })
+  }
+
+  clearLoopRegion(): void {
+    this.loopRegionCalls.push(null)
   }
 
   dispose(): void {
@@ -300,5 +309,101 @@ describe('RalkoPlayer', () => {
 
     expect(trackListener).toHaveBeenCalledWith({ id: track.id })
     expect(positionListener).toHaveBeenCalledWith(10)
+  })
+
+  it('sets and clears a loop region', async () => {
+    const { player, engine } = createPlayer()
+    await addDefaultTrack(player)
+    const listener = vi.fn()
+    player.on('loopRegion', listener)
+
+    player.setLoopRegion(10, 50)
+    expect(player.getLoopRegion()).toEqual({ start: 10, end: 50 })
+    expect(listener).toHaveBeenCalledWith({ start: 10, end: 50 })
+    expect(engine.loopRegionCalls).toEqual([{ start: 10, end: 50 }])
+
+    player.clearLoopRegion()
+    expect(player.getLoopRegion()).toBeNull()
+    expect(listener).toHaveBeenCalledWith(null)
+    expect(engine.loopRegionCalls).toEqual([{ start: 10, end: 50 }, null])
+  })
+
+  it('clamps loop region to composition bounds', async () => {
+    const { player } = createPlayer()
+    await addDefaultTrack(player)
+
+    player.setLoopRegion(-10, 200)
+    expect(player.getLoopRegion()).toEqual({ start: 0, end: 100 })
+
+    player.setLoopRegion(80, 50)
+    expect(player.getLoopRegion()).toEqual({ start: 0, end: 100 })
+  })
+
+  it('ignores loop region smaller than minimum duration', async () => {
+    const { player, engine } = createPlayer()
+    await addDefaultTrack(player)
+
+    player.setLoopRegion(10, 10.05)
+    expect(player.getLoopRegion()).toBeNull()
+    expect(engine.loopRegionCalls).toEqual([])
+  })
+
+  it('passes loop end position to the engine when playing with a loop', async () => {
+    const { player, engine } = createPlayer()
+    await addDefaultTrack(player)
+    player.setLoopRegion(10, 50)
+
+    await player.play()
+    expect(engine.playCalls.at(-1)).toEqual({ position: 0, endPosition: 50 })
+  })
+
+  it('delegates loop region to the engine', async () => {
+    const { player, engine } = createPlayer()
+    await addDefaultTrack(player)
+
+    player.setLoopRegion(10, 50)
+    expect(engine.loopRegionCalls).toEqual([{ start: 10, end: 50 }])
+
+    player.clearLoopRegion()
+    expect(engine.loopRegionCalls).toEqual([{ start: 10, end: 50 }, null])
+  })
+
+  it('clearing loop region emits event only once', async () => {
+    const { player } = createPlayer()
+    await addDefaultTrack(player)
+    const listener = vi.fn()
+    player.on('loopRegion', listener)
+
+    player.setLoopRegion(10, 50)
+    listener.mockClear()
+    player.clearLoopRegion()
+    player.clearLoopRegion()
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('clamps seek to loop region bounds when loop is active', async () => {
+    const { player, engine } = createPlayer()
+    await addDefaultTrack(player)
+    player.setLoopRegion(10, 50)
+
+    player.seek(0)
+    expect(engine.position).toBe(10)
+
+    player.seek(100)
+    expect(engine.position).toBe(50)
+
+    player.seek(30)
+    expect(engine.position).toBe(30)
+  })
+
+  it('seeks normally when no loop region is set', async () => {
+    const { player, engine } = createPlayer()
+    await addDefaultTrack(player)
+
+    player.seek(42)
+    expect(engine.position).toBe(42)
+
+    player.seek(0)
+    expect(engine.position).toBe(0)
   })
 })

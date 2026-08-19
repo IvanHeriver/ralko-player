@@ -145,6 +145,29 @@
   color: #fecaca;
 }
 
+.rkp-btn-loop.active {
+  background: var(--rkp-accent);
+  border-color: var(--rkp-accent);
+  color: #04121f;
+}
+
+.rkp-btn-loop.selecting {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: var(--rkp-accent);
+  color: var(--rkp-accent);
+  animation: rkp-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes rkp-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
 .rkp input[type='range'] {
   accent-color: var(--rkp-accent);
 }

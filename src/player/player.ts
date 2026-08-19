@@ -14,14 +14,24 @@ export interface PlayerCreateOptions {
   masterVolume?: number
 }
 
+/** A loop region defined in composition time (seconds). */
+export interface LoopRegion {
+  start: number
+  end: number
+}
+
 export interface PlayerEvents {
   state: PlaybackState
   /** Emitted on seek, pause and end-of-composition. */
   position: number
   /** A track was added, removed or updated. */
   track: { id: string }
+  /** Emitted when the loop region changes (set or cleared). */
+  loopRegion: LoopRegion | null
   error: { id?: string; message: string }
 }
+
+const MIN_LOOP_DURATION = 0.1
 
 /**
  * High-level, framework-independent player API.
@@ -35,6 +45,7 @@ export class RalkoPlayer {
   private readonly engine: AudioEngine
   private readonly events = new Emitter<PlayerEvents>()
   private state: PlaybackState = 'idle'
+  private loopRegion: LoopRegion | null = null
 
   /** Creates a player backed by the default (Tone.js) engine. */
   static async create(options: PlayerCreateOptions = {}): Promise<RalkoPlayer> {
@@ -83,10 +94,11 @@ export class RalkoPlayer {
     if (this.state === 'playing') return
     if (this.composition.size === 0) throw new Error('Cannot play an empty composition')
     const position = this.clampPosition(this.engine.getPosition())
+    const endPosition = this.loopRegion ? this.loopRegion.end : this.composition.duration
     this.state = 'playing'
     this.events.emit('state', this.state)
     try {
-      await this.engine.play(position, this.composition.duration)
+      await this.engine.play(position, endPosition)
     } catch (error) {
       this.state = 'paused'
       this.events.emit('state', this.state)
@@ -120,7 +132,10 @@ export class RalkoPlayer {
   }
 
   seek(position: number): void {
-    const clamped = this.clampPosition(position)
+    let clamped = this.clampPosition(position)
+    if (this.loopRegion) {
+      clamped = Math.max(this.loopRegion.start, Math.min(this.loopRegion.end, clamped))
+    }
     this.engine.seek(clamped)
     this.events.emit('position', this.engine.getPosition())
   }
@@ -184,6 +199,42 @@ export class RalkoPlayer {
   setTrackPlayableEnd(id: string, seconds: number | null): void {
     this.composition.updateTrack(id, { playableEnd: seconds })
     this.syncTrack(id)
+  }
+
+  /**
+   * Sets the loop region in composition time. When set, playback will
+   * loop between `start` and `end`. The values are clamped to the
+   * composition bounds and `start` is forced ≤ `end`.
+   */
+  setLoopRegion(start: number, end: number): void {
+    const duration = this.composition.duration
+    const s = Math.max(0, Math.min(start, duration))
+    const e = Math.max(s, Math.min(end, duration))
+    if (e - s < MIN_LOOP_DURATION) return
+    this.loopRegion = { start: s, end: e }
+    this.engine.setLoopRegion(s, e)
+    if (this.state === 'playing') {
+      const pos = this.engine.getPosition()
+      if (pos < s || pos > e) {
+        const clamped = pos < s ? s : e
+        this.engine.seek(clamped)
+        this.events.emit('position', clamped)
+      }
+    }
+    this.events.emit('loopRegion', this.loopRegion)
+  }
+
+  /** Clears the loop region. Playback continues to the end of the composition. */
+  clearLoopRegion(): void {
+    if (!this.loopRegion) return
+    this.loopRegion = null
+    this.engine.clearLoopRegion()
+    this.events.emit('loopRegion', null)
+  }
+
+  /** Returns the current loop region, or `null` if none is set. */
+  getLoopRegion(): LoopRegion | null {
+    return this.loopRegion
   }
 
   on<K extends keyof PlayerEvents>(
