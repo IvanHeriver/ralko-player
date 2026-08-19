@@ -1,7 +1,16 @@
 {
   "name": "ralko-player",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/IvanHeriver/ralko-player.git"
+  },
+  "bugs": {
+    "url": "https://github.com/IvanHeriver/ralko-player/issues"
+  },
+  "homepage": "https://github.com/IvanHeriver/ralko-player#readme",
   "description": "Framework-independent multi-track audio player with waveform visualization, powered by Tone.js.",
   "type": "module",
   "files": [
@@ -33,7 +42,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "prepack": "npm run build:lib"
   },
   "peerDependencies": {
     "tone": ">=14.7.0"
