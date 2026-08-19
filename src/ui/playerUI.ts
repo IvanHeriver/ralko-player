@@ -33,6 +33,13 @@ export interface PlayerUIOptions {
   engine?: AudioEngine
   /** Initial master volume, clamped to [0, 1]. Default: 1. */
   masterVolume?: number
+  /**
+   * Readonly mode: disables track addition and removal while keeping all
+   * playback and mixing controls (play/pause, seek, volume, mute, solo).
+   * When `true`, `addTracks` and per-track remove buttons are hidden
+   * regardless of their individual settings.
+   */
+  readonly?: boolean
 }
 
 interface WidgetColor {
@@ -204,7 +211,7 @@ export class RalkoPlayerUI {
     this.header = el('div', 'rkp-header')
     this.header.append(this.playButton, this.timeDisplay)
     if (options.masterVolumeControl !== false) this.header.append(this.buildMasterVolume())
-    if (options.addTracks !== false) {
+    if (options.addTracks !== false && !options.readonly) {
       const built = this.buildAddFiles()
       this.addButton = built.button
       this.fileInput = built.input
@@ -399,10 +406,13 @@ export class RalkoPlayerUI {
       soloButton = iconButton('rkp-btn-solo', 'Solo', '<span class="rkp-btn-text">S</span>')
       soloButton.disabled = true
       soloButton.setAttribute('aria-pressed', 'false')
-      removeButton = iconButton('rkp-btn-remove', `Remove ${entry.name ?? 'track'}`, ICONS.remove)
-      removeButton.disabled = true
-      removeButton.addEventListener('click', () => this.onRemoveTrack(view))
-      controls.append(volBox, muteButton, soloButton, removeButton)
+      if (!this.options.readonly) {
+        removeButton = iconButton('rkp-btn-remove', `Remove ${entry.name ?? 'track'}`, ICONS.remove)
+        removeButton.disabled = true
+        removeButton.addEventListener('click', () => this.onRemoveTrack(view))
+      }
+      controls.append(volBox, muteButton, soloButton)
+      if (removeButton) controls.append(removeButton)
       header.append(controls)
     }
 

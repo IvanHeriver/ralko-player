@@ -10,7 +10,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: 'index.html',
-        options: 'demo/options.html',
+        readonly: 'demo/readonly.html',
       },
     },
   },

@@ -153,10 +153,10 @@ the time model only through these functions, always keeping them pure.
 - **Unit (Vitest, Node only** — `vitest.config.ts`, `src/**/*.test.ts`): core
   functions and the facade against `FakeEngine`. `npm test`.
 - **E2E (Playwright, Chromium)** — `e2e/demo.spec.ts` (default widget page)
-  and `e2e/widget.spec.ts` (`/options.html`, widget options): boots the demo
-  dev server, asserts waveforms paint, play/pause/seek, mute/solo, live-editing
-  of offset/bounds, adding/removing files. Selectors target `rkp-*` classes.
-  Requires `npx playwright install chromium` once.
+  and `e2e/readonly.spec.ts` (readonly mode): boots the demo dev server,
+  asserts waveforms paint, play/pause/seek, mute/solo, live-editing of
+  offset/bounds, adding/removing files, and readonly constraints.
+  Selectors target `rkp-*` classes. Requires `npx playwright install chromium` once.
 - **Typechecking** is strict: `noUncheckedIndexedAccess`, `noImplicitReturns`,
   `verbatimModuleSyntax`, `isolatedModules`, `noUnusedLocals/Parameters`.
   `npm run typecheck`.
