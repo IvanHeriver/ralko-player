@@ -44,7 +44,8 @@ async function paintedWidthFraction(page: import('@playwright/test').Page): Prom
       let first = -1
       let last = -1
     for (let x = 0; x < width; x++) {
-      if (data[x * 4 + 3] > 128) {
+      const alpha = data[x * 4 + 3] ?? 0
+      if (alpha > 128) {
           if (first === -1) first = x
           last = x
         }

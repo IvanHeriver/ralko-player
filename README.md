@@ -77,7 +77,7 @@ ui.dispose()
 ```
 
 Every option is optional: `tracks`, `addTracks`, `masterVolumeControl`,
-`trackControls`, `waveformHeight`, `palette`, `rotateHint`, `engine`,
+`trackControls`, `waveformHeight`, `palette`, `engine`,
 `masterVolume`.
 
 ## Time model

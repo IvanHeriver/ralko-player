@@ -25,12 +25,10 @@ export interface PlayerUIOptions {
   masterVolumeControl?: boolean
   /** Show per-track volume, mute, solo and remove controls. Default: true. */
   trackControls?: boolean
-  /** Waveform height in CSS pixels. Default: responsive (64px, 48px on small screens). */
+  /** Waveform height in CSS pixels. Default: responsive (48px, 40px on small screens). */
   waveformHeight?: number
   /** Palette of base colors assigned in order to tracks without an explicit `color`. */
   palette?: string[]
-  /** Show the dismissible "rotate your phone" hint on portrait mobile. Default: false. */
-  rotateHint?: boolean
   /** Audio backend. Defaults to the Tone.js engine (created lazily). */
   engine?: AudioEngine
   /** Initial master volume, clamped to [0, 1]. Default: 1. */
@@ -93,23 +91,11 @@ function svg(paths: string, filled = false): string {
 const ICONS = {
   play: svg('<path d="M8 5v14l11-7z"/>', true),
   pause: svg('<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>', true),
-  speaker: svg(
-    '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
-  ),
-  muted: svg(
-    '<path d="M11 5 6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
-  ),
-  solo: svg(
-    '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3v5z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3v5z"/>',
-  ),
   remove: svg(
     '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
   ),
   add: svg('<path d="M12 5v14M5 12h14"/>'),
   close: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
-  rotate: svg(
-    '<rect x="4" y="2" width="12" height="20" rx="2"/><line x1="10" y1="18" x2="12" y2="18"/><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
-  ),
 }
 
 function rangeInput(name: string, value: string): HTMLInputElement {
@@ -127,6 +113,7 @@ function iconButton(className: string, label: string, icon: string): HTMLButtonE
   const button = el('button', `rkp-icon-btn ${className}`)
   button.type = 'button'
   button.setAttribute('aria-label', label)
+  button.setAttribute('title', label)
   button.innerHTML = icon
   return button
 }
@@ -177,7 +164,6 @@ export class RalkoPlayerUI {
   private readonly trackList: HTMLElement
   private readonly addButton: HTMLButtonElement | null
   private readonly fileInput: HTMLInputElement | null
-  private readonly rotateHint: HTMLElement | null
   private readonly palette: string[]
   private ready = false
   private lastKey = -1
@@ -210,7 +196,7 @@ export class RalkoPlayerUI {
     }
 
     this.timeDisplay = el('span', 'rkp-time')
-    this.playButton = iconButton('rkp-play-btn', 'Play', ICONS.play)
+    this.playButton = iconButton('rkp-play-btn', 'Play/Pause', ICONS.play)
     this.playButton.disabled = true
     this.playButton.addEventListener('click', () => this.onPlayClick())
     this.trackList = el('div', 'rkp-tracks')
@@ -228,10 +214,7 @@ export class RalkoPlayerUI {
       this.fileInput = null
     }
 
-    this.rotateHint = options.rotateHint === true ? this.buildRotateHint() : null
-
     this.root.append(this.header, this.trackList)
-    if (this.rotateHint) this.root.append(this.rotateHint)
   }
 
   /** Adds a track row (from a file picker, drop zone, or any other source). */
@@ -258,7 +241,7 @@ export class RalkoPlayerUI {
     this.player.dispose()
     this.root.classList.remove('rkp')
     this.root.style.removeProperty('--rkp-waveform-height')
-    for (const node of [this.header, this.trackList, this.rotateHint]) {
+    for (const node of [this.header, this.trackList]) {
       if (node) node.remove()
     }
   }
@@ -266,11 +249,16 @@ export class RalkoPlayerUI {
   private buildMasterVolume(): HTMLElement {
     const input = rangeInput('master-volume', '1')
     input.setAttribute('aria-label', 'Master volume')
+    input.setAttribute('title', 'Master volume')
     const value = el('span', 'rkp-value', '100%')
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null
     input.addEventListener('input', () => {
       const volume = Number(input.value)
-      this.player.setMasterVolume(volume)
       value.textContent = `${Math.round(volume * 100)}%`
+      if (debounceTimer !== null) clearTimeout(debounceTimer)
+      debounceTimer = setTimeout(() => {
+        this.player.setMasterVolume(volume)
+      }, 30)
     })
     const box = el('label', 'rkp-master-volume')
     box.append(el('span', 'rkp-vol-title', 'Master'), input, value)
@@ -288,24 +276,14 @@ export class RalkoPlayerUI {
       if (input.files) for (const file of Array.from(input.files)) void this.addTrackFromFile(file)
       input.value = ''
     })
-    const button = iconButton('rkp-btn-add', 'Add tracks', ICONS.add)
+    const button = el('button', 'rkp-icon-btn rkp-btn-add')
+    button.type = 'button'
+    button.setAttribute('aria-label', 'Add tracks')
+    button.setAttribute('title', 'Add audio files')
+    button.innerHTML = `${ICONS.add}<span class="rkp-btn-add-text">Add Tracks</span>`
     button.disabled = true
     button.addEventListener('click', () => input.click())
     return { button, input }
-  }
-
-  private buildRotateHint(): HTMLElement {
-    const hint = el('div', 'rkp-rotate-hint')
-    const iconWrap = el('span', 'rkp-rotate-hint-icon')
-    iconWrap.innerHTML = ICONS.rotate
-    const close = iconButton('rkp-rotate-hint-close', 'Dismiss', ICONS.close)
-    close.addEventListener('click', () => hint.remove())
-    hint.append(
-      iconWrap,
-      el('span', 'rkp-rotate-hint-text', 'Turn your phone sideways for a better experience'),
-      close,
-    )
-    return hint
   }
 
   private colorFor(entry: PlayerUITrackOptions, index: number): WidgetColor {
@@ -410,14 +388,15 @@ export class RalkoPlayerUI {
       volumeInput = rangeInput('volume', '1')
       volumeInput.disabled = true
       volumeInput.setAttribute('aria-label', 'Track volume')
+      volumeInput.setAttribute('title', 'Track volume')
       volumeLabel = el('span', 'rkp-value', '100%')
       const volBox = el('label', 'rkp-vol')
       volBox.append(el('span', 'rkp-vol-title', 'Vol'), volumeInput, volumeLabel)
 
-      muteButton = iconButton('rkp-btn-mute', 'Mute', ICONS.speaker)
+      muteButton = iconButton('rkp-btn-mute', 'Mute', '<span class="rkp-btn-text">M</span>')
       muteButton.disabled = true
       muteButton.setAttribute('aria-pressed', 'false')
-      soloButton = iconButton('rkp-btn-solo', 'Solo', ICONS.solo)
+      soloButton = iconButton('rkp-btn-solo', 'Solo', '<span class="rkp-btn-text">S</span>')
       soloButton.disabled = true
       soloButton.setAttribute('aria-pressed', 'false')
       removeButton = iconButton('rkp-btn-remove', `Remove ${entry.name ?? 'track'}`, ICONS.remove)
@@ -450,11 +429,15 @@ export class RalkoPlayerUI {
     }
 
     if (volumeInput && volumeLabel) {
+      let debounceTimer: ReturnType<typeof setTimeout> | null = null
       volumeInput.addEventListener('input', () => {
         if (!view.track) return
         const value = Number(volumeInput.value)
-        this.player.setTrackVolume(view.track.id, value)
         volumeLabel.textContent = `${Math.round(value * 100)}%`
+        if (debounceTimer !== null) clearTimeout(debounceTimer)
+        debounceTimer = setTimeout(() => {
+          this.player.setTrackVolume(view.track!.id, value)
+        }, 30)
       })
     }
     if (muteButton) {
@@ -511,7 +494,6 @@ export class RalkoPlayerUI {
     if (view.muteButton) {
       view.muteButton.classList.toggle('active', track.muted)
       view.muteButton.setAttribute('aria-pressed', String(track.muted))
-      view.muteButton.innerHTML = track.muted ? ICONS.muted : ICONS.speaker
     }
     if (view.soloButton) {
       view.soloButton.classList.toggle('active', track.solo)

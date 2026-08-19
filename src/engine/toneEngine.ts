@@ -20,6 +20,14 @@ interface EngineTrack {
 }
 
 /**
+ * Convert a perceptual volume [0,1] to a linear gain value.
+ * Uses a power curve (cubic) to match human hearing perception.
+ */
+function perceptualToLinear(volume: number): number {
+  return volume * volume * volume
+}
+
+/**
  * Tone.js-backed audio engine.
  *
  * Playback is scheduled sample-accurately against Tone's transport:
@@ -90,7 +98,7 @@ export class ToneAudioEngine implements AudioEngine {
   }
 
   updateMasterVolume(volume: number): void {
-    this.master.gain.rampTo(volume, 0.02)
+    this.master.gain.rampTo(perceptualToLinear(volume), 0.02)
   }
 
   async play(position: number, endPosition: number): Promise<void> {
@@ -214,7 +222,8 @@ export class ToneAudioEngine implements AudioEngine {
 
   private applyAudibility(): void {
     for (const entry of this.tracks.values()) {
-      entry.gain.gain.rampTo(this.isAudible(entry) ? entry.volume : 0, 0.02)
+      const targetVolume = this.isAudible(entry) ? perceptualToLinear(entry.volume) : 0
+      entry.gain.gain.rampTo(targetVolume, 0.02)
     }
   }
 }

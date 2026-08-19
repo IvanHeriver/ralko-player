@@ -13,5 +13,4 @@ await RalkoPlayerUI.create(root, {
     { name: 'Lead', url: leadUrl, color: '#22d3ee', playedColor: '#a5f3fc' },
     { name: 'Bass', url: bassUrl, color: '#c084fc', playedColor: '#e9d5ff' },
   ],
-  rotateHint: true,
 })
